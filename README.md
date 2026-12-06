@@ -131,7 +131,15 @@ Rebuilds features from scratch and retrains the Logistic Regression pipeline:
 python -m scripts.train_model
 ```
 
-The updated model is saved to `model_pipeline.pkl`.
+The updated model is saved to `model_pipeline.pkl`. It is only saved if its validation accuracy passes the gate in `src/model/train.py`.
+
+### Run the Backtest
+
+Replays the weekly retrain over every season since 2017-18 and writes one honest prediction per game to `data/backtest_predictions.csv` (takes ~15 seconds):
+
+```bash
+python -m scripts.run_backtest
+```
 
 ---
 
@@ -164,7 +172,15 @@ A **Logistic Regression** model (C=0.01, max_iter=200) wrapped in a `StandardSca
 
 #### Performance
 
-Evaluated with out-of-sample predictions on the **2026 Regular Season** (trained on **2015–2025** data — **12,689 games**, **109 features**):
+The model is evaluated with a **walk-forward backtest** (`src/model/backtest.py`) that replays production: every Monday a model is trained on all games played before that Monday and predicts only the following week. Each game is therefore predicted by a model that never saw its result. Metrics pool every game (each game counts once) and are shown next to two baselines.
+
+| Games | Accuracy | Log loss | Always-home | Higher-Elo |
+|---|---|---|---|---|
+| 2024-25 to 2026-27 (2,970) | **67.5% ± 1.7** | **0.609** | 54.6% | 66.1% |
+| 2017-18 to 2026-27 (11,870) | 65.3% ± 0.9 | 0.623 | 56.0% | 64.0% |
+| Live predictions since 23/03/2026 (550) | 70.9% ± 3.8 | 0.588 | 54.9% | 67.6% |
+
+*Figures as of 6 Dec 2026, the 2026-27 season in progress. The dashboard shows the current numbers and a per-season breakdown.*
 
 ![Model Performance](assets/model_performance.png)
 
@@ -177,7 +193,7 @@ Two GitHub Actions workflows keep the project up-to-date automatically:
 | Workflow | Schedule | What It Does |
 |----------|----------|--------------|
 | **Daily NBA Data Update** | Every day at 10:00 UTC | Scrapes new games → rebuilds features → generates predictions → commits to `data/` |
-| **Weekly Model Retrain** | Every Monday at 12:00 UTC | Rebuilds features → retrains model → commits updated `model_pipeline.pkl` |
+| **Weekly Model Retrain** | Every Monday at 12:00 UTC | Rebuilds features → retrains model (if it passes the accuracy gate) → reruns the backtest → commits `model_pipeline.pkl`, `model_metrics.json` and `data/backtest_predictions.csv` |
 
 Both workflows can also be triggered manually via `workflow_dispatch`.
 

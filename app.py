@@ -569,43 +569,66 @@ def main():
     with tab4:
         st.header("Model Performance")
 
-        from src.model.model_metrics import get_model_metrics, load_and_process_time_series
+        from src.model.model_metrics import (
+            load_backtest, load_live, headline, summarize, season_table,
+            confusion_and_calibration, load_and_process_time_series,
+        )
 
         @st.cache_data(ttl=21600)
-        def get_cached_model_metrics():
-            return get_model_metrics()
+        def get_cached_evaluation():
+            backtest = load_backtest()
+            head, seasons = headline(backtest)
+            recent = backtest[backtest["season"].isin(seasons)]
+            cm, prob_true, prob_pred = confusion_and_calibration(recent)
+            live = load_live()
+            live_summary = summarize(live) if len(live) else None
+            n_weeks = backtest["model_trained_on_games_before"].nunique()
+            first_season = int(backtest["season"].min())
+            return head, seasons, cm, prob_true, prob_pred, season_table(backtest), live_summary, n_weeks, first_season
 
-        acc, loss, cm, prob_true, prob_pred = get_cached_model_metrics()
+        try:
+            head, seasons, cm, prob_true, prob_pred, seasons_df, live_summary, n_weeks, first_season = get_cached_evaluation()
+        except FileNotFoundError:
+            st.info("No backtest results yet. Run `python -m scripts.run_backtest` to generate them.")
+            st.stop()
+
+        season_range = f"{min(seasons) - 1}-{str(min(seasons))[2:]} to {max(seasons) - 1}-{str(max(seasons))[2:]}"
+        card_style = "background-color: #1E293B; border-radius: 10px; padding: 20px; border: 1px solid #334155; box-shadow: 0 4px 6px rgba(0,0,0,0.3); height: 160px; display: flex; flex-direction: column; justify-content: center;"
 
         kpi_col1, kpi_col2, kpi_col3 = st.columns([1, 1, 1.8])
         with kpi_col1:
             st.markdown(
                 f"""
-                <div style="background-color: #1E293B; border-radius: 10px; padding: 20px; border: 1px solid #334155; box-shadow: 0 4px 6px rgba(0,0,0,0.3); height: 135px; display: flex; flex-direction: column; justify-content: center;">
-                    <div style="color: #94A3B8; font-size: 1.1rem; margin-bottom: 8px;">Accuracy on the 2026 Regular Season</div>
-                    <div style="color: #FCBF49; font-size: 2rem; font-weight: bold;">{acc * 100:.2f}%</div>
+                <div style="{card_style}">
+                    <div style="color: #94A3B8; font-size: 1.05rem; margin-bottom: 6px;">Backtest accuracy, {season_range}</div>
+                    <div style="color: #FCBF49; font-size: 2rem; font-weight: bold;">{head['accuracy'] * 100:.1f}% <span style="font-size: 1rem; color: #94A3B8;">± {head['accuracy_ci95'] * 100:.1f}</span></div>
+                    <div style="color: #94A3B8; font-size: 0.85rem; margin-top: 6px;">{head['games']:,} games · always-home {head['baseline_home'] * 100:.1f}% · higher-Elo {head['baseline_elo'] * 100:.1f}%</div>
                 </div>
                 """, unsafe_allow_html=True
             )
         with kpi_col2:
             st.markdown(
                 f"""
-                <div style="background-color: #1E293B; border-radius: 10px; padding: 20px; border: 1px solid #334155; box-shadow: 0 4px 6px rgba(0,0,0,0.3); height: 135px; display: flex; flex-direction: column; justify-content: center;">
-                    <div style="color: #94A3B8; font-size: 1.1rem; margin-bottom: 8px;">Log Loss (Cross-entropy)</div>
-                    <div style="color: #FCBF49; font-size: 2rem; font-weight: bold;">{loss:.3f}</div>
+                <div style="{card_style}">
+                    <div style="color: #94A3B8; font-size: 1.05rem; margin-bottom: 6px;">Backtest log loss</div>
+                    <div style="color: #FCBF49; font-size: 2rem; font-weight: bold;">{head['log_loss']:.3f}</div>
+                    <div style="color: #94A3B8; font-size: 0.85rem; margin-top: 6px;">Lower is better · coin flip = 0.693 · Brier {head['brier']:.3f}</div>
                 </div>
                 """, unsafe_allow_html=True
             )
         with kpi_col3:
-            num_training_games = len(df[df['season'] < 2026])
-            num_features = len(df.columns)
+            live_line = (
+                f"Live predictions since <strong style='color: #FCBF49;'>23/03/2026</strong>: "
+                f"<strong style='color: #FCBF49;'>{live_summary['accuracy'] * 100:.1f}%</strong> over {live_summary['games']:,} games."
+                if live_summary else ""
+            )
             st.markdown(
                 f"""
-                <div style="background-color: #1E293B; border-radius: 10px; padding: 18px 20px; border: 1px solid #334155; border-left: 4px solid #FCBF49; box-shadow: 0 4px 6px rgba(0,0,0,0.3); height: 135px; display: flex; flex-direction: column; justify-content: center;">
-                    <div style="color: #F8FAFC; font-size: 0.98rem; line-height: 1.55;">
-                        Trained on data from the <strong style="color: #FCBF49;">2015 to 2025</strong> seasons 
-                        (totaling <strong style="color: #FCBF49;">{num_training_games:,}</strong> games from the home team perspective, using <strong style="color: #FCBF49;">{num_features}</strong> features), 
-                        making out-of-sample predictions on the <strong style="color: #FCBF49;">2026</strong> season.
+                <div style="{card_style} padding: 18px 20px; border-left: 4px solid #FCBF49;">
+                    <div style="color: #F8FAFC; font-size: 0.95rem; line-height: 1.55;">
+                        Every game is predicted by the model <strong style="color: #FCBF49;">as it stood the Monday before tip-off</strong>,
+                        replaying the weekly retrain ({n_weeks} retrains since {first_season - 1}-{str(first_season)[2:]}),
+                        so no prediction has seen the game's result. {live_line}
                     </div>
                 </div>
                 """, unsafe_allow_html=True
@@ -622,7 +645,7 @@ def main():
                 labels=dict(x="Model prediction", y="Actual outcome", color="Count"),
                 x=['Loss (0)', 'Win (1)'],
                 y=['Loss (0)', 'Win (1)'],
-                title="Confusion Matrix",
+                title=f"Confusion Matrix (backtest, {season_range})",
                 color_continuous_scale=['#F8FAFC', '#FEF08A', '#D4AF37']
             )
             fig_cm.update_layout(
@@ -656,7 +679,7 @@ def main():
             ))
             
             fig_cal.update_layout(
-                title=dict(text="Calibration Curve", font=dict(color='#F8FAFC', size=16)),
+                title=dict(text=f"Calibration Curve (backtest, {season_range})", font=dict(color='#F8FAFC', size=16)),
                 plot_bgcolor='rgba(0,0,0,0)',
                 paper_bgcolor='rgba(0,0,0,0)',
                 font=dict(color='#F8FAFC'),
@@ -665,6 +688,26 @@ def main():
                 legend=dict(font=dict(color='#F8FAFC'), bgcolor='rgba(0,0,0,0)', yanchor="top", y=0.99, xanchor="left", x=0.01)
             )
             st.plotly_chart(fig_cal, width='stretch')
+
+        st.subheader("Backtest by Season")
+        st.caption(
+            "Each game counts once (pooled). ± is the 95% interval: differences smaller than that are noise. "
+            "Postseason includes the play-in. The current season is still in progress."
+        )
+        table = seasons_df.copy()
+        table["Season"] = table["Season"].apply(lambda s: f"{s - 1}-{str(s)[2:]}")
+        for col in ["accuracy", "accuracy_ci95", "baseline_home", "baseline_elo"]:
+            table[col] = table[col] * 100
+        table = table.rename(columns={
+            "games": "Games", "accuracy": "Accuracy %", "accuracy_ci95": "± %", "log_loss": "Log loss",
+            "brier": "Brier", "baseline_home": "Always-home %", "baseline_elo": "Higher-Elo %",
+        })
+        st.dataframe(
+            table.sort_values(["Season", "Phase"], ascending=[False, False]),
+            hide_index=True, width='stretch',
+            column_config={c: st.column_config.NumberColumn(format="%.1f") for c in ["Accuracy %", "± %", "Always-home %", "Higher-Elo %"]}
+            | {c: st.column_config.NumberColumn(format="%.3f") for c in ["Log loss", "Brier"]},
+        )
 
         st.markdown("<hr style='border: 1px solid #334155; margin: 30px 0;'>", unsafe_allow_html=True)
 

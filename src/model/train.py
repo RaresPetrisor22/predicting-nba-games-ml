@@ -5,6 +5,14 @@ import joblib
 from sklearn.model_selection import train_test_split, TimeSeriesSplit, cross_val_score
 import numpy as np
 
+def make_model():
+    """The production model. Shared with the backtest so both always use the same configuration."""
+    return make_pipeline(
+        StandardScaler(),
+        LogisticRegression(max_iter=200, C=0.01, tol=0.001)
+    )
+
+
 def prepare_training_data(df):
     string_cols = df.select_dtypes(include=["object", "string"]).columns.tolist()
 
@@ -105,10 +113,7 @@ def train_pipeline(df):
 
     X_train, X_val, y_train, y_val = time_split(X, y)
 
-    model = make_pipeline(
-        StandardScaler(),
-        LogisticRegression(max_iter=200, C=0.01, tol=0.001)
-    )
+    model = make_model()
 
 
     cv_score = cross_validate_model(model, X_train, y_train)

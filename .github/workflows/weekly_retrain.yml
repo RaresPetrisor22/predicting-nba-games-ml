@@ -31,10 +31,13 @@ jobs:
       - name: Run Retraining Script
         run: python -m scripts.train_model
 
+      - name: Run Walk-Forward Backtest
+        run: python -m scripts.run_backtest
+
       - name: Commit and push updated model
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add model_pipeline.pkl model_metrics.json
+          git add model_pipeline.pkl model_metrics.json data/backtest_predictions.csv
           git commit -m "Automated weekly model retraining" || exit 0
           git push
