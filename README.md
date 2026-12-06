@@ -177,7 +177,7 @@ Two GitHub Actions workflows keep the project up-to-date automatically:
 | Workflow | Schedule | What It Does |
 |----------|----------|--------------|
 | **Daily NBA Data Update** | Every day at 10:00 UTC | Scrapes new games → rebuilds features → generates predictions → commits to `data/` |
-| **Weekly Model Retrain** | Every Monday at 10:00 UTC | Rebuilds features → retrains model → commits updated `model_pipeline.pkl` |
+| **Weekly Model Retrain** | Every Monday at 12:00 UTC | Rebuilds features → retrains model → commits updated `model_pipeline.pkl` |
 
 Both workflows can also be triggered manually via `workflow_dispatch`.
 

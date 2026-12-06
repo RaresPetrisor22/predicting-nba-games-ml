@@ -5,6 +5,11 @@ on:
     - cron: "0 10 * * *"
   workflow_dispatch:
 
+# Shared with the weekly retrain: the two never run at once, so their pushes can't conflict.
+concurrency:
+  group: repo-writes
+  cancel-in-progress: false
+
 jobs:
   scrape_and_update:
     runs-on: ubuntu-latest

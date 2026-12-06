@@ -4,6 +4,7 @@ import os
 import pandas as pd
 from bs4 import BeautifulSoup, Comment
 import io
+from src.scraping.validate import validate_new_games, validate_combined
 
 SCORE_DIR = "data/scores"
 CSV_PATH = "data/nba_games.csv"  
@@ -132,12 +133,17 @@ def make_games_csv():
         
         if os.path.exists(CSV_PATH):
             old_df = pd.read_csv(CSV_PATH)
-            
+
+            # Raises before anything is written, so the workflow fails and nothing is committed.
+            validate_new_games(new_games_df, old_df)
+
             combined_df = pd.concat([old_df, new_games_df], ignore_index=True)
-            
+            validate_combined(combined_df)
+
             combined_df.to_csv(CSV_PATH, index=False)
             print(f"Successfully aligned and added {len(new_games_df)} new games!")
         else:
+            validate_new_games(new_games_df)
             new_games_df.to_csv(CSV_PATH, index=False)
             print("Created new CSV file with parsed games.")
 

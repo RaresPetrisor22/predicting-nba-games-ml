@@ -46,6 +46,54 @@ def retrain_full(model, X, y):
     return model
 
 import joblib
+import json
+import os
+from datetime import datetime, timezone
+
+METRICS_PATH = "model_metrics.json"
+
+# Accuracy gate. Home teams win ~54% of games, so a model below MIN_ACCURACY is barely
+# better than "always pick home" and something is broken. Real NBA models top out around
+# 68-70%, so anything above MAX_ACCURACY almost certainly means data leakage.
+# MAX_DROP is ~2 standard errors on a ~2,700-game validation set.
+MIN_ACCURACY = 0.60
+MAX_ACCURACY = 0.75
+MAX_DROP = 0.02
+
+
+class ModelGateError(Exception):
+    pass
+
+
+def check_accuracy_gate(val_accuracy, metrics_path=METRICS_PATH):
+    problems = []
+    if val_accuracy < MIN_ACCURACY:
+        problems.append(f"below floor {MIN_ACCURACY:.2f}")
+    if val_accuracy > MAX_ACCURACY:
+        problems.append(f"above ceiling {MAX_ACCURACY:.2f} (likely data leakage)")
+
+    if os.path.exists(metrics_path):
+        with open(metrics_path) as f:
+            previous = json.load(f)["val_accuracy"]
+        if val_accuracy < previous - MAX_DROP:
+            problems.append(f"dropped more than {MAX_DROP:.2f} from previous model ({previous:.4f})")
+
+    if problems:
+        raise ModelGateError(
+            f"New model rejected, validation accuracy {val_accuracy:.4f}: " + "; ".join(problems)
+            + ". Existing model_pipeline.pkl was kept."
+        )
+
+
+def save_metrics(val_accuracy, cv_score, n_rows, metrics_path=METRICS_PATH):
+    with open(metrics_path, "w") as f:
+        json.dump({
+            "val_accuracy": round(val_accuracy, 4),
+            "cv_accuracy": round(cv_score, 4),
+            "training_rows": n_rows,
+            "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }, f, indent=2)
+
 
 def save_model(model):
     path = "model_pipeline.pkl"
@@ -74,7 +122,11 @@ def train_pipeline(df):
     print(f"Cross-val accuracy: {cv_score:.4f}")
     print(f"Validation accuracy: {val_accuracy:.4f}")
 
+    # Raises (and the workflow fails without committing) if the new model looks wrong.
+    check_accuracy_gate(val_accuracy)
+
     model_pipeline = retrain_full(model, X, y)
     save_model(model_pipeline)
+    save_metrics(val_accuracy, cv_score, len(X))
 
     return val_accuracy
