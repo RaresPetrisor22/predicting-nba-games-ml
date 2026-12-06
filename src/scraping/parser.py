@@ -74,55 +74,65 @@ def find_new_games():
         print("Dataset is completely up to date.")
     return new_box_scores
 
+def parse_game(box_score, base_cols=None):
+    """Parse one saved box-score page into 2 rows (one per team, each with the opponent's stats).
+
+    base_cols fixes the stat columns to keep; pass the value returned for the first game so
+    every game has the same columns. Returns (full_game, base_cols).
+    """
+    soup = parse_html(box_score)
+    line_score = read_line_score(soup)
+    teams = list(line_score["team"])
+
+    summaries = []
+    for i,team in enumerate(teams):
+        basic = read_stats(soup,team,"basic")
+        advanced = read_stats(soup,team,"advanced")
+
+        totals = pd.concat([basic.iloc[-1,:], advanced.iloc[-1,:]])
+        totals.index = totals.index.str.lower()
+        totals = totals.rename(i)
+        if base_cols is None:
+            base_cols = list(totals.index)
+            base_cols = [b for b in base_cols if "bpm" not in b]
+
+        summary = totals[base_cols]
+        summaries.append(summary)
+
+    summary = pd.concat(summaries, axis=1).T
+
+    game = pd.concat([summary,line_score],axis=1)
+    game = game.loc[:, ~game.columns.duplicated()]
+
+    game["home"] = [0,1]
+    game_opp = game.iloc[::-1].reset_index()
+    game_opp.columns += "_opp"
+
+    full_game = pd.concat([game,game_opp],axis=1)
+
+    full_game["season"] = get_season_info(soup)
+
+    full_game["date"] = os.path.basename(box_score)[:8]
+    full_game["date"] = pd.to_datetime(full_game["date"], format="%Y%m%d").dt.strftime("%Y-%m-%d")
+
+    full_game["won"] = full_game["total"] > full_game["total_opp"]
+
+    full_game["id"] = os.path.basename(box_score)[:-5]
+
+    return full_game, base_cols
+
+
 def get_stats():
     base_cols = None
     games = []
     new_box_scores = find_new_games()
     for box_score in new_box_scores:
-        soup = parse_html(box_score)
-        line_score = read_line_score(soup)
-        teams = list(line_score["team"])
-
-        summaries = []
-        for i,team in enumerate(teams):
-            basic = read_stats(soup,team,"basic")
-            advanced = read_stats(soup,team,"advanced")
-
-            totals = pd.concat([basic.iloc[-1,:], advanced.iloc[-1,:]])
-            totals.index = totals.index.str.lower()
-            totals = totals.rename(i)
-            if base_cols is None:
-                base_cols = list(totals.index)
-                base_cols = [b for b in base_cols if "bpm" not in b]
-            
-            summary = totals[base_cols]
-            summaries.append(summary)
-
-        summary = pd.concat(summaries, axis=1).T
-
-        game = pd.concat([summary,line_score],axis=1)
-        game = game.loc[:, ~game.columns.duplicated()]
-
-        game["home"] = [0,1]
-        game_opp = game.iloc[::-1].reset_index()
-        game_opp.columns += "_opp"
-
-        full_game = pd.concat([game,game_opp],axis=1)
-
-        full_game["season"] = get_season_info(soup)
-
-        full_game["date"] = os.path.basename(box_score)[:8]
-        full_game["date"] = pd.to_datetime(full_game["date"], format="%Y%m%d").dt.strftime("%Y-%m-%d")
-
-        full_game["won"] = full_game["total"] > full_game["total_opp"]
-
-        full_game["id"] = os.path.basename(box_score)[:-5]
-
+        full_game, base_cols = parse_game(box_score, base_cols)
         games.append(full_game)
 
         if len(games) % 100 == 0:
-            print(f"{len(games)} / {len(box_scores)} ")
-        
+            print(f"{len(games)} / {len(new_box_scores)} ")
+
     return games
 
 

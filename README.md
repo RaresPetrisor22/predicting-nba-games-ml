@@ -141,6 +141,15 @@ Replays the weekly retrain over every season since 2017-18 and writes one honest
 python -m scripts.run_backtest
 ```
 
+### Run the Tests
+
+```bash
+pip install pytest
+python -m pytest
+```
+
+The suite covers the box-score parser (on a saved real page), data validation, rolling features, Elo, the walk-forward backtest, the model accuracy gate and the evaluation metrics. It runs in GitHub Actions on every push and pull request.
+
 ---
 
 ## How It Works
