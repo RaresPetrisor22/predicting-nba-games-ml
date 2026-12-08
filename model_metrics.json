@@ -1,0 +1,6 @@
+{
+  "val_accuracy": 0.6739,
+  "cv_accuracy": 0.6444,
+  "training_rows": 14347,
+  "trained_at": "2026-12-08T00:58:35+00:00"
+}
